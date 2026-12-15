@@ -34,10 +34,7 @@ impl<'instance_lifetime> winit::application::ApplicationHandler<events::UserEven
             .create_window(winit::window::WindowAttributes::default().with_title("Octo"))
             .unwrap();
 
-        let mut renderer = renderer::Renderer::new(&window);
-        renderer.start_jobs();
-
-        self.renderer = Some(renderer);
+        self.renderer = Some(renderer::Renderer::new(&window));
         self.window = Some(window);
         self.scene_graph = Some(scene_graph::SceneGraph::create());
     }
@@ -66,7 +63,10 @@ impl<'instance_lifetime> winit::application::ApplicationHandler<events::UserEven
                 event_loop.exit();
             }
             event::WindowEvent::Destroyed => {}
-            event::WindowEvent::RedrawRequested => {}
+            event::WindowEvent::RedrawRequested => {
+                self.renderer.as_mut().unwrap().render();
+                self.window.as_ref().unwrap().request_redraw();
+            }
             _ => {}
         }
     }
