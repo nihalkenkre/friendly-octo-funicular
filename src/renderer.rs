@@ -1,7 +1,4 @@
-use core::alloc;
-
 use ash::vk;
-use vk_mem::Alloc;
 use winit::raw_window_handle::HasDisplayHandle;
 
 use crate::scene_graph::{self, SceneGraph};
@@ -13,7 +10,7 @@ pub struct Renderer<'instance_lifetime> {
     scene_graph: scene_graph::SceneGraph,
 
     task: task::Task,
-    allocator: vk_mem::Allocator,
+    allocator: objects::Allocator,
     swapchain_data: objects::SwapchainData,
     transfer_queue: vk::Queue,
     compute_queue: vk::Queue,
@@ -32,10 +29,11 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
                 .unwrap();
 
         let ash_entry = unsafe { ash::Entry::load().unwrap() };
-        let instance = objects::Instance::new(&ash_entry, extensions);
-        let mut surface_data = objects::SurfaceData::new(&ash_entry, &instance.instance, &window);
+        let instance = objects::Instance::create(&ash_entry, extensions);
+        let mut surface_data =
+            objects::SurfaceData::create(&ash_entry, &instance.instance, &window);
 
-        let physical_device_data = objects::PhysicalDeviceData::new(
+        let physical_device_data = objects::PhysicalDeviceData::create(
             &instance.instance,
             &surface_data.surface_loader,
             &surface_data.surface,
@@ -45,7 +43,7 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
         let (device, graphics_queue, compute_queue, transfer_queue) =
             instance.create_device_and_queues(&physical_device_data);
 
-        let debug_utils = &objects::DebugUtils::new(&instance.instance, &device);
+        let debug_utils = &objects::DebugUtils::create(&instance.instance, &device);
 
         if cfg!(debug_assertions) {
             debug_utils.set_object_name(instance.instance.handle(), "instance".to_string());
@@ -60,7 +58,7 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             debug_utils.set_object_name(transfer_queue, "transfer queue".to_string());
         }
 
-        let swapchain_data = objects::SwapchainData::new(
+        let swapchain_data = objects::SwapchainData::create(
             &instance.instance,
             &device,
             &surface_data,
@@ -69,15 +67,11 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             0,
         );
 
-        let allocator;
-        unsafe {
-            allocator = vk_mem::Allocator::new(vk_mem::AllocatorCreateInfo::new(
-                &instance.instance,
-                &device,
-                physical_device_data.physical_device,
-            ))
-            .unwrap();
-        }
+        let allocator = objects::Allocator::create(
+            &instance.instance,
+            &device,
+            physical_device_data.physical_device,
+        );
 
         let task = task::Task::create(
             &device,
@@ -109,7 +103,7 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
     pub fn render(&mut self) {
         self.task.begin(&self.device);
         // self.task
-            // .begin_render_pass(&self.device, color_targets, depth_target, render_area);
+        // .begin_render_pass(&self.device, color_targets, depth_target, render_area);
         // self.task.end_render_pass(&self.device);
         self.task.end(&self.device);
         self.task.submit(&self.device, &[], &[]);

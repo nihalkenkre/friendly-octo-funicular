@@ -1,10 +1,11 @@
-use std::ffi::CStr;
+use std::{alloc, ffi::CStr};
 
 use ash::{
     ext::{self},
     khr,
-    vk::{self},
+    vk::{self, PFN_vkMapMemory},
 };
+use vk_mem::Alloc;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 pub struct Instance {
@@ -12,7 +13,7 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(ash_entry: &ash::Entry, extensions: &[*const i8]) -> Self {
+    pub fn create(ash_entry: &ash::Entry, extensions: &[*const i8]) -> Self {
         let mut all_exts = vec![];
 
         if cfg!(debug_assertions) {
@@ -208,7 +209,7 @@ pub struct PhysicalDeviceData<'instance_lifetime> {
 }
 
 impl<'instance_lifetime> PhysicalDeviceData<'instance_lifetime> {
-    pub fn new(
+    pub fn create(
         instance: &ash::Instance,
         surface_loader: &khr::surface::Instance,
         surface: &vk::SurfaceKHR,
@@ -351,7 +352,7 @@ pub struct SurfaceData<'instance_lifetime> {
 }
 
 impl<'instance_lifetime> SurfaceData<'instance_lifetime> {
-    pub fn new(
+    pub fn create(
         ash_entry: &ash::Entry,
         instance: &ash::Instance,
         window: &winit::window::Window,
@@ -422,7 +423,7 @@ pub struct DebugUtils {
 }
 
 impl DebugUtils {
-    pub fn new(instance: &ash::Instance, device: &ash::Device) -> Self {
+    pub fn create(instance: &ash::Instance, device: &ash::Device) -> Self {
         Self {
             device: ext::debug_utils::Device::new(&instance, &device),
         }
@@ -448,7 +449,7 @@ pub struct DeviceData {
 }
 
 impl DeviceData {
-    pub fn new(instance: &ash::Instance, physical_device_data: &PhysicalDeviceData) -> Self {
+    pub fn create(instance: &ash::Instance, physical_device_data: &PhysicalDeviceData) -> Self {
         let req_exts = [
             vk::KHR_SWAPCHAIN_NAME.as_ptr() as *const i8,
             vk::KHR_DEFERRED_HOST_OPERATIONS_NAME.as_ptr() as *const i8,
@@ -620,7 +621,7 @@ pub struct SwapchainData {
 }
 
 impl SwapchainData {
-    pub fn new(
+    pub fn create(
         instance: &ash::Instance,
         device: &ash::Device,
         surface: &SurfaceData,
@@ -775,6 +776,179 @@ impl SwapchainData {
     }
 }
 
+pub struct Image {
+    pub image: vk::Image,
+    pub image_view: vk::ImageView,
+    pub sampler: vk::Sampler,
+    pub extent: vk::Extent3D,
+    pub allocation: vk_mem::Allocation,
+    pub descriptor: Vec<u8>,
+}
+
+pub struct Buffer {
+    pub buffer: vk::Buffer,
+    pub allocation: vk_mem::Allocation,
+    pub device_address: vk::DeviceAddress,
+}
+
+pub struct Allocator {
+    pub allocator: vk_mem::Allocator,
+}
+
+impl Allocator {
+    pub fn create(
+        instance: &ash::Instance,
+        device: &ash::Device,
+        physical_device: vk::PhysicalDevice,
+    ) -> Self {
+        unsafe {
+            let allocator = vk_mem::Allocator::new(vk_mem::AllocatorCreateInfo::new(
+                &instance,
+                &device,
+                physical_device,
+            ))
+            .unwrap();
+
+            Self { allocator }
+        }
+    }
+
+    pub fn create_image(
+        &self,
+        device: &ash::Device,
+        format: vk::Format,
+        extent: vk::Extent3D,
+        usage: vk::ImageUsageFlags,
+        debug_utils: &DebugUtils,
+        name: String,
+    ) -> Image {
+        let image_ci = &vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(extent)
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(usage);
+
+        let allocation_ci = vk_mem::AllocationCreateInfo {
+            usage: vk_mem::MemoryUsage::Auto,
+            ..Default::default()
+        };
+
+        let (image, allocation);
+        unsafe {
+            (image, allocation) = self
+                .allocator
+                .create_image(&image_ci, &allocation_ci)
+                .unwrap();
+        }
+
+        let mut aspect_mask = vk::ImageAspectFlags::COLOR;
+
+        if format == vk::Format::D32_SFLOAT
+            || format == vk::Format::D32_SFLOAT_S8_UINT
+            || format == vk::Format::D24_UNORM_S8_UINT
+            || format == vk::Format::D16_UNORM
+            || format == vk::Format::D16_UNORM_S8_UINT
+        {
+            aspect_mask = vk::ImageAspectFlags::DEPTH;
+        }
+
+        let image_view_ci = vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(vk::ImageViewType::TYPE_2D)
+            .format(format)
+            .subresource_range(
+                vk::ImageSubresourceRange::default()
+                    .aspect_mask(aspect_mask)
+                    .level_count(1)
+                    .layer_count(1),
+            );
+
+        let image_view;
+        unsafe {
+            image_view = device.create_image_view(&image_view_ci, None).unwrap();
+        }
+
+        let sampler_ci = vk::SamplerCreateInfo::default();
+        let sampler;
+
+        unsafe {
+            sampler = device.create_sampler(&sampler_ci, None).unwrap();
+        }
+
+        if cfg!(debug_assertions) {
+            debug_utils.set_object_name(image, name.clone() + " image");
+            debug_utils.set_object_name(image_view, name.clone() + " image view");
+            debug_utils.set_object_name(sampler, name.clone() + " sampler");
+        }
+
+        Image {
+            image,
+            image_view,
+            sampler,
+            extent,
+            allocation,
+            descriptor: vec![],
+        }
+    }
+
+    pub fn create_buffer(
+        &self,
+        device: &ash::Device,
+        size: vk::DeviceSize,
+        usage: vk::BufferUsageFlags,
+        flags: vk_mem::AllocationCreateFlags,
+        name: String,
+    ) -> Buffer {
+        let buffer_ci = vk::BufferCreateInfo::default()
+            .size(size)
+            .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS);
+
+        let allocation_ci = vk_mem::AllocationCreateInfo {
+            flags,
+            usage: vk_mem::MemoryUsage::Auto,
+            ..Default::default()
+        };
+
+        let (buffer, allocation);
+        unsafe {
+            (buffer, allocation) = self
+                .allocator
+                .create_buffer(&buffer_ci, &allocation_ci)
+                .unwrap();
+        }
+
+        let addr_info = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+        let device_address;
+        unsafe {
+            device_address = device.get_buffer_device_address(&addr_info);
+        }
+
+        Buffer {
+            buffer,
+            allocation,
+            device_address,
+        }
+    }
+
+    pub fn destroy_buffer(&self, buffer: Buffer) {
+        unsafe {
+            let mut b = buffer;
+            self.allocator.destroy_buffer(b.buffer, &mut b.allocation);
+        }
+    }
+
+    pub fn destroy_image(&self, image: Image) {
+        unsafe {
+            let mut i = image;
+            self.allocator.destroy_image(i.image, &mut i.allocation);
+        }
+    }
+}
+
 pub struct Task {
     pub command_pool: vk::CommandPool,
     pub command_buffers: Vec<vk::CommandBuffer>,
@@ -850,6 +1024,7 @@ impl Task {
                         .level(vk::CommandBufferLevel::PRIMARY),
                 )
                 .unwrap();
+
             if cfg!(debug_assertions) {
                 for (i, command_buffer) in command_buffers.iter().enumerate() {
                     let mut n = name.clone();
@@ -894,8 +1069,6 @@ impl Task {
     pub fn submit_task(
         &self,
         device: &ash::Device,
-        wait_stage_mask: vk::PipelineStageFlags2,
-        signal_stage_mask: vk::PipelineStageFlags2,
         wait_sem_infos: &[vk::SemaphoreSubmitInfo],
         sig_sem_infos: &[vk::SemaphoreSubmitInfo],
     ) {
@@ -908,7 +1081,7 @@ impl Task {
             vk::SemaphoreSubmitInfo::default()
                 .semaphore(semaphore)
                 .value(value + 1)
-                .stage_mask(signal_stage_mask),
+                .stage_mask(vk::PipelineStageFlags2::BLIT),
         );
 
         unsafe {
@@ -951,13 +1124,4 @@ impl Task {
             }
         }
     }
-}
-
-pub struct Image {
-    pub image: vk::Image,
-    pub image_view: vk::ImageView,
-}
-
-pub struct Buffer {
-    pub buffer: vk::Buffer,
 }
