@@ -9,6 +9,11 @@ mod task;
 pub struct Renderer<'instance_lifetime> {
     scene_graph: scene_graph::SceneGraph,
 
+    color_targets: Vec<objects::Image>,
+    gui_target: objects::Image,
+    final_image: objects::Image,
+    depth_target: objects::Image,
+
     task: task::Task,
     allocator: objects::Allocator,
     swapchain_data: objects::SwapchainData,
@@ -73,6 +78,65 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             physical_device_data.physical_device,
         );
 
+        let surface_extent = surface_data.extent();
+        let color_targets = vec![allocator.create_image(
+            &device,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::Extent3D {
+                width: surface_extent.width,
+                height: surface_extent.height,
+                depth: 1,
+            },
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::STORAGE
+                | vk::ImageUsageFlags::TRANSFER_SRC,
+            debug_utils,
+            "color target".to_owned(),
+        )];
+
+        let gui_target = allocator.create_image(
+            &device,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::Extent3D {
+                width: surface_extent.width,
+                height: surface_extent.height,
+                depth: 1,
+            },
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::STORAGE
+                | vk::ImageUsageFlags::TRANSFER_SRC,
+            debug_utils,
+            "gui target".to_owned(),
+        );
+
+        let final_image = allocator.create_image(
+            &device,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::Extent3D {
+                width: surface_extent.width,
+                height: surface_extent.height,
+                depth: 1,
+            },
+            vk::ImageUsageFlags::STORAGE
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST,
+            debug_utils,
+            "final image".to_owned(),
+        );
+
+        let depth_target = allocator.create_image(
+            &device,
+            vk::Format::D32_SFLOAT,
+            vk::Extent3D {
+                width: surface_extent.width,
+                height: surface_extent.height,
+                depth: 1,
+            },
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+            debug_utils,
+            "depth target".to_owned(),
+        );
+
         let task = task::Task::create(
             &device,
             graphics_queue,
@@ -96,6 +160,10 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             graphics_queue,
             device,
             task,
+            color_targets,
+            gui_target,
+            final_image,
+            depth_target,
             scene_graph,
         }
     }
@@ -117,8 +185,19 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             self.device.device_wait_idle().unwrap();
         }
 
-        self.task.destroy(&self.device);
+        self.scene_graph.destroy();
 
+        self.allocator
+            .destroy_image(&self.device, self.depth_target);
+        self.allocator.destroy_image(&self.device, self.final_image);
+        self.allocator.destroy_image(&self.device, self.gui_target);
+
+        for color_target in self.color_targets {
+            self.allocator.destroy_image(&self.device, color_target);
+        }
+
+        std::mem::drop(self.allocator);
+        self.task.destroy(&self.device);
         self.swapchain_data.destroy(&self.device);
 
         unsafe {

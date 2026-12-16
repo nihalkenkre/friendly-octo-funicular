@@ -377,6 +377,10 @@ impl<'instance_lifetime> SurfaceData<'instance_lifetime> {
         }
     }
 
+    pub fn extent(&self) -> vk::Extent2D {
+        self.capabilities.surface_capabilities.current_extent
+    }
+
     pub fn populate_data(&mut self, physical_device: &vk::PhysicalDevice) {
         unsafe {
             self.capabilities = vk::SurfaceCapabilities2KHR::default().surface_capabilities(
@@ -941,10 +945,13 @@ impl Allocator {
         }
     }
 
-    pub fn destroy_image(&self, image: Image) {
+    pub fn destroy_image(&self, device: &ash::Device, image: Image) {
         unsafe {
             let mut i = image;
             self.allocator.destroy_image(i.image, &mut i.allocation);
+
+            device.destroy_image_view(i.image_view, None);
+            device.destroy_sampler(i.sampler, None);
         }
     }
 }
