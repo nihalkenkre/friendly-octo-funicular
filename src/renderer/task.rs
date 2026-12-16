@@ -98,6 +98,10 @@ impl Task {
         }
     }
 
+    pub fn add_images_create(&self, device: &ash::Device) {
+
+    }
+
     pub fn get_command_buffer(&self) -> vk::CommandBuffer {
         *self.command_buffers.get(self.frame_in_flight).unwrap()
     }
@@ -178,7 +182,7 @@ impl Task {
         &self,
         device: &ash::Device,
         color_targets: &[objects::Image],
-        depth_target: objects::Image,
+        depth_target: &objects::Image,
         render_area: vk::Rect2D,
     ) {
         for color_target in color_targets {
@@ -250,10 +254,75 @@ impl Task {
         }
     }
 
+    pub fn begin_gui_render_pass(
+        &self,
+        device: &ash::Device,
+        gui_target: &objects::Image,
+        render_area: vk::Rect2D,
+    ) {
+        self.change_image_layout(
+            device,
+            gui_target.image,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::GENERAL,
+            vk::PipelineStageFlags2::TOP_OF_PIPE,
+            vk::AccessFlags2::empty(),
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        );
+
+        let clear_value = vk::ClearValue {
+            color: vk::ClearColorValue {
+                float32: [0f32, 0f32, 0f32, 0f32],
+            },
+        };
+
+        let color_attachments = [vk::RenderingAttachmentInfo::default()
+            .image_view(gui_target.image_view)
+            .image_layout(vk::ImageLayout::GENERAL)
+            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .store_op(vk::AttachmentStoreOp::STORE)
+            .clear_value(clear_value)];
+
+        let rendering_info = vk::RenderingInfo::default()
+            .render_area(render_area)
+            .layer_count(1)
+            .color_attachments(&color_attachments);
+
+        unsafe {
+            device.cmd_begin_rendering(self.get_command_buffer(), &rendering_info);
+        }
+    }
+
+    pub fn render_gui(&self) {}
+
+    pub fn end_gui_render_pass(&self, device: &ash::Device) {
+        unsafe {
+            device.cmd_end_rendering(self.get_command_buffer());
+        }
+    }
+
     pub fn end_render_pass(&self, device: &ash::Device) {
         unsafe {
             device.cmd_end_rendering(self.get_command_buffer());
         }
+    }
+
+    pub fn add_images(
+        &self,
+        device: &ash::Device,
+        color_targets: &[objects::Image],
+        gui_target: &objects::Image,
+        final_image: &objects::Image,
+    ) {
+    }
+
+    pub fn blit_image_to_swapchain(
+        &self,
+        device: &ash::Device,
+        src_image: &vk::Image,
+        src_image_layout: vk::ImageLayout,
+    ) {
     }
 
     pub fn end(&self, device: &ash::Device) {
@@ -300,6 +369,8 @@ impl Task {
         self.semaphore_values[self.frame_in_flight] += 1;
         self.frame_in_flight = (self.frame_in_flight + 1) % self.max_frames_in_flight;
     }
+
+    pub fn add_images_destroy(&self, device: &ash::Device) {}
 
     pub fn destroy(&self, device: &ash::Device) {
         unsafe {

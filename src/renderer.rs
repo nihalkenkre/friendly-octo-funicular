@@ -169,10 +169,34 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
     }
 
     pub fn render(&mut self) {
+        let render_area = vk::Rect2D::default().extent(
+            self.surface_data
+                .capabilities
+                .surface_capabilities
+                .current_extent,
+        );
+
         self.task.begin(&self.device);
-        // self.task
-        // .begin_render_pass(&self.device, color_targets, depth_target, render_area);
-        // self.task.end_render_pass(&self.device);
+        self.task.begin_render_pass(
+            &self.device,
+            &self.color_targets,
+            &self.depth_target,
+            render_area,
+        );
+        self.task.end_render_pass(&self.device);
+
+        self.task
+            .begin_gui_render_pass(&self.device, &self.gui_target, render_area);
+        self.task.end_gui_render_pass(&self.device);
+
+        self.task.add_images(
+            &self.device,
+            &self.color_targets,
+            &self.gui_target,
+            &self.final_image,
+        );
+        self.task
+            .blit_image_to_swapchain(&self.final_image.image, vk::ImageLayout::GENERAL);
         self.task.end(&self.device);
         self.task.submit(&self.device, &[], &[]);
 
