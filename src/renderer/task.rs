@@ -10,7 +10,7 @@ pub struct Task {
     queue: vk::Queue,
     queue_family_index: u32,
     max_frames_in_flight: usize,
-    current_index: usize,
+    frame_in_flight: usize,
 }
 
 impl Task {
@@ -93,20 +93,62 @@ impl Task {
                 queue,
                 queue_family_index,
                 max_frames_in_flight,
-                current_index: 0,
+                frame_in_flight: 0,
             }
         }
     }
 
     pub fn get_command_buffer(&self) -> vk::CommandBuffer {
-        *self.command_buffers.get(self.current_index).unwrap()
+        *self.command_buffers.get(self.frame_in_flight).unwrap()
     }
 
     pub fn get_semaphore_and_value(&self) -> (vk::Semaphore, u64) {
         (
-            *self.semaphores.get(self.current_index).unwrap(),
-            *self.semaphore_values.get(self.current_index).unwrap(),
+            *self.semaphores.get(self.frame_in_flight).unwrap(),
+            *self.semaphore_values.get(self.frame_in_flight).unwrap(),
         )
+    }
+
+    fn change_image_layout(
+        &self,
+        device: &ash::Device,
+        image: vk::Image,
+        old_layout: vk::ImageLayout,
+        new_layout: vk::ImageLayout,
+        src_stage_mask: vk::PipelineStageFlags2,
+        src_access_mask: vk::AccessFlags2,
+        dst_stage_mask: vk::PipelineStageFlags2,
+        dst_access_mask: vk::AccessFlags2,
+    ) {
+        let mut aspect_mask = vk::ImageAspectFlags::COLOR;
+
+        if (new_layout == vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL) {
+            aspect_mask = vk::ImageAspectFlags::DEPTH;
+        }
+
+        let image_memory_barriers = [vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(src_stage_mask)
+            .src_access_mask(src_access_mask)
+            .dst_stage_mask(dst_stage_mask)
+            .dst_access_mask(dst_access_mask)
+            .old_layout(old_layout)
+            .new_layout(new_layout)
+            .image(image)
+            .old_layout(old_layout)
+            .new_layout(new_layout)
+            .subresource_range(
+                vk::ImageSubresourceRange::default()
+                    .aspect_mask(aspect_mask)
+                    .level_count(1)
+                    .layer_count(1),
+            )];
+
+        let dependency_info =
+            vk::DependencyInfo::default().image_memory_barriers(&image_memory_barriers);
+
+        unsafe {
+            device.cmd_pipeline_barrier2(self.get_command_buffer(), &dependency_info);
+        }
     }
 
     pub fn begin(&self, device: &ash::Device) {
@@ -132,12 +174,92 @@ impl Task {
         }
     }
 
-    pub fn begin_render_pass(&self, device: &ash::Device, color_targets: &[objects::Image],) {}
+    pub fn begin_render_pass(
+        &self,
+        device: &ash::Device,
+        color_targets: &[objects::Image],
+        depth_target: objects::Image,
+        render_area: vk::Rect2D,
+    ) {
+        for color_target in color_targets {
+            self.change_image_layout(
+                device,
+                color_target.image,
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::GENERAL,
+                vk::PipelineStageFlags2::TOP_OF_PIPE,
+                vk::AccessFlags2::empty(),
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            );
+        }
+
+        self.change_image_layout(
+            device,
+            depth_target.image,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+            vk::PipelineStageFlags2::TOP_OF_PIPE,
+            vk::AccessFlags2::empty(),
+            vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+        );
+
+        let color_clear_value = vk::ClearValue {
+            color: vk::ClearColorValue {
+                float32: [rand::random(), rand::random(), rand::random(), 1f32],
+            },
+        };
+
+        let mut color_attachments = vec![];
+
+        for color_target in color_targets {
+            color_attachments.push(
+                vk::RenderingAttachmentInfo::default()
+                    .image_view(color_target.image_view)
+                    .image_layout(vk::ImageLayout::GENERAL)
+                    .load_op(vk::AttachmentLoadOp::CLEAR)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(color_clear_value),
+            );
+        }
+
+        let depth_clear_value = vk::ClearValue {
+            depth_stencil: vk::ClearDepthStencilValue {
+                depth: 0f32,
+                stencil: 0,
+            },
+        };
+
+        let depth_attachment = &vk::RenderingAttachmentInfo::default()
+            .image_view(depth_target.image_view)
+            .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .store_op(vk::AttachmentStoreOp::STORE)
+            .clear_value(depth_clear_value);
+
+        let rendering_info = vk::RenderingInfo::default()
+            .color_attachments(&color_attachments)
+            .depth_attachment(depth_attachment)
+            .layer_count(1)
+            .render_area(render_area);
+
+        unsafe {
+            device.cmd_begin_rendering(self.get_command_buffer(), &rendering_info);
+        }
+    }
+
+    pub fn end_render_pass(&self, device: &ash::Device) {
+        unsafe {
+            device.cmd_end_rendering(self.get_command_buffer());
+        }
+    }
 
     pub fn end(&self, device: &ash::Device) {
         unsafe {
             device
-                .end_command_buffer(*self.command_buffers.get(self.current_index).unwrap())
+                .end_command_buffer(*self.command_buffers.get(self.frame_in_flight).unwrap())
                 .unwrap();
         }
     }
@@ -150,14 +272,7 @@ impl Task {
     ) {
         let (semaphore, value) = self.get_semaphore_and_value();
 
-        let mut wsi = wait_sem_infos.to_vec();
-        wsi.push(
-            vk::SemaphoreSubmitInfo::default()
-                .semaphore(semaphore)
-                .value(value)
-                .stage_mask(vk::PipelineStageFlags2::TOP_OF_PIPE),
-        );
-
+        let wsi = wait_sem_infos.to_vec();
         let mut ssi = sig_sem_infos.to_vec();
         ssi.push(
             vk::SemaphoreSubmitInfo::default()
@@ -182,8 +297,8 @@ impl Task {
     }
 
     pub fn next_frame(&mut self) {
-        self.semaphore_values[self.current_index] += 1;
-        self.current_index = (self.current_index + 1) % self.max_frames_in_flight;
+        self.semaphore_values[self.frame_in_flight] += 1;
+        self.frame_in_flight = (self.frame_in_flight + 1) % self.max_frames_in_flight;
     }
 
     pub fn destroy(&self, device: &ash::Device) {

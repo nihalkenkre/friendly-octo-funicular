@@ -108,15 +108,20 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
 
     pub fn render(&mut self) {
         self.task.begin(&self.device);
+        // self.task
+            // .begin_render_pass(&self.device, color_targets, depth_target, render_area);
+        // self.task.end_render_pass(&self.device);
         self.task.end(&self.device);
         self.task.submit(&self.device, &[], &[]);
+
+        self.task.next_frame();
+        self.swapchain_data.next_frame();
     }
 
     pub fn destroy(self) {
         unsafe {
             self.device.device_wait_idle().unwrap();
         }
-
 
         self.task.destroy(&self.device);
 

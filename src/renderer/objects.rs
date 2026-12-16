@@ -611,8 +611,8 @@ pub struct SwapchainData {
     pub images: Vec<vk::Image>,
     pub image_views: Vec<vk::ImageView>,
 
-    pub acq_sig_sems: Vec<vk::Semaphore>,
-    pub prsnt_wait_sems: Vec<vk::Semaphore>,
+    acq_sig_sems: Vec<vk::Semaphore>,
+    prsnt_wait_sems: Vec<vk::Semaphore>,
 
     pub frames_in_flight: u32,
 
@@ -770,7 +770,7 @@ impl SwapchainData {
         image_view
     }
 
-    pub fn next_index(&mut self) {
+    pub fn next_frame(&mut self) {
         self.image_index = (self.image_index + 1) % self.frames_in_flight;
     }
 }
@@ -953,6 +953,11 @@ impl Task {
     }
 }
 
-pub struct Image {}
+pub struct Image {
+    pub image: vk::Image,
+    pub image_view: vk::ImageView,
+}
 
-pub struct Buffer {}
+pub struct Buffer {
+    pub buffer: vk::Buffer,
+}
