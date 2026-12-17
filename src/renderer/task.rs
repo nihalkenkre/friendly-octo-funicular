@@ -98,9 +98,7 @@ impl Task {
         }
     }
 
-    pub fn add_images_create(&self, device: &ash::Device) {
-
-    }
+    pub fn add_images_create(&self, device: &ash::Device) {}
 
     pub fn get_command_buffer(&self) -> vk::CommandBuffer {
         *self.command_buffers.get(self.frame_in_flight).unwrap()
@@ -212,7 +210,12 @@ impl Task {
 
         let color_clear_value = vk::ClearValue {
             color: vk::ClearColorValue {
-                float32: [rand::random(), rand::random(), rand::random(), 1f32],
+                float32: [
+                    rand::random::<f32>(),
+                    rand::random::<f32>(),
+                    rand::random::<f32>(),
+                    1f32,
+                ],
             },
         };
 

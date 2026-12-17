@@ -195,8 +195,8 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             &self.gui_target,
             &self.final_image,
         );
-        self.task
-            .blit_image_to_swapchain(&self.final_image.image, vk::ImageLayout::GENERAL);
+        // self.task
+            // .blit_image_to_swapchain(&self.final_image.image, vk::ImageLayout::GENERAL);
         self.task.end(&self.device);
         self.task.submit(&self.device, &[], &[]);
 
