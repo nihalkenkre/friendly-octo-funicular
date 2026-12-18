@@ -15,16 +15,28 @@ struct ComputePipelineData {
 }
 
 pub struct AddImages {
-    pipeline: vk::Pipeline,
-    compute_pipeline_data: ComputePipelineData,
+    // pipeline: vk::Pipeline,
+    // compute_pipeline_data: ComputePipelineData,
 
-    max_color_targets: u8,
+    // max_color_targets: u8,
 }
 
 impl AddImages {
-    pub fn create() -> Self {}
+    pub fn create(device: &ash::Device) -> Self {
+        let path = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string()
+            + ("/shaders/glsl/add_images.comp.glsl.spv");
+        println!("{:?}", path);
 
-    pub fn execute(&self) {}
+        Self {}
+    }
+
+    pub fn execute(&self, device: &ash::Device) {}
 
     pub fn destroy(self) {}
 }

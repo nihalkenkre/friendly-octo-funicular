@@ -1,9 +1,9 @@
-use std::{alloc, ffi::CStr};
+use std::ffi::CStr;
 
 use ash::{
     ext::{self},
     khr,
-    vk::{self, PFN_vkMapMemory},
+    vk::{self},
 };
 use vk_mem::Alloc;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};

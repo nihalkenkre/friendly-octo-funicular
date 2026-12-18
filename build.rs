@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo::rerun-if-changed=shaders/glsl/add_images.comp.glsl");
     let from = std::env::var("CARGO_MANIFEST_DIR").unwrap().to_owned();
     let mut to = from.clone() + "\\target";
     println!("cargo:warning=copy {} -> {}", from.clone(), to);

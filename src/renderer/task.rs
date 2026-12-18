@@ -13,6 +13,8 @@ pub struct Task {
     queue_family_index: u32,
     max_frames_in_flight: usize,
     frame_in_flight: usize,
+
+    add_images: add_images::AddImages,
 }
 
 impl Task {
@@ -79,6 +81,7 @@ impl Task {
                         .level(vk::CommandBufferLevel::PRIMARY),
                 )
                 .unwrap();
+
             if cfg!(debug_assertions) {
                 for (i, command_buffer) in command_buffers.iter().enumerate() {
                     let mut n = name.clone();
@@ -86,6 +89,8 @@ impl Task {
                     debug_utils.set_object_name(*command_buffer, n);
                 }
             }
+
+            let add_images = add_images::AddImages::create(device);
 
             Self {
                 command_pool,
@@ -96,22 +101,9 @@ impl Task {
                 queue_family_index,
                 max_frames_in_flight,
                 frame_in_flight: 0,
+                add_images,
             }
         }
-    }
-
-    pub fn add_images_create(&self, device: &ash::Device) {
-        let path = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_string()
-            + ("/shaders/add_images.comp.glsl.spv");
-        // let spirv_data = std::fs::read(path).expect("Could not rend add_images.comp.glsl.spv");
-
-        println!("{:?}", path);
     }
 
     pub fn get_command_buffer(&self) -> vk::CommandBuffer {
@@ -138,7 +130,7 @@ impl Task {
     ) {
         let mut aspect_mask = vk::ImageAspectFlags::COLOR;
 
-        if (new_layout == vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL) {
+        if new_layout == vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL {
             aspect_mask = vk::ImageAspectFlags::DEPTH;
         }
 
@@ -389,9 +381,9 @@ impl Task {
         self.frame_in_flight = (self.frame_in_flight + 1) % self.max_frames_in_flight;
     }
 
-    pub fn add_images_destroy(&self, device: &ash::Device) {}
+    pub fn destroy(self, device: &ash::Device) {
+        self.add_images.destroy();
 
-    pub fn destroy(&self, device: &ash::Device) {
         unsafe {
             device.destroy_command_pool(self.command_pool, None);
 
