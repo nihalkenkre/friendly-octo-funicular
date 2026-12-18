@@ -2,6 +2,8 @@ use ash::vk;
 
 use crate::renderer::objects;
 
+mod add_images;
+
 pub struct Task {
     command_pool: vk::CommandPool,
     command_buffers: Vec<vk::CommandBuffer>,
@@ -347,6 +349,8 @@ impl Task {
                 .unwrap();
         }
     }
+
+    fn add_images_destroy(&self) {}
 
     pub fn submit(
         &self,
