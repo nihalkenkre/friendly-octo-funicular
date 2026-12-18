@@ -98,7 +98,19 @@ impl Task {
         }
     }
 
-    pub fn add_images_create(&self, device: &ash::Device) {}
+    pub fn add_images_create(&self, device: &ash::Device) {
+        let path = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string()
+            + ("/shaders/add_images.comp.glsl.spv");
+        // let spirv_data = std::fs::read(path).expect("Could not rend add_images.comp.glsl.spv");
+
+        println!("{:?}", path);
+    }
 
     pub fn get_command_buffer(&self) -> vk::CommandBuffer {
         *self.command_buffers.get(self.frame_in_flight).unwrap()
