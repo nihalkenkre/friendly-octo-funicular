@@ -611,7 +611,7 @@ impl DeviceData {
 
 pub struct SwapchainData {
     pub swapchain: vk::SwapchainKHR,
-    pub swapchain_loader: khr::swapchain::Device,
+    pub loader: khr::swapchain::Device,
 
     pub images: Vec<vk::Image>,
     pub image_views: Vec<vk::ImageView>,
@@ -658,7 +658,7 @@ impl SwapchainData {
 
         let mut image_views = Vec::new();
 
-        let swapchain_loader = ash::khr::swapchain::Device::new(instance, device);
+        let loader = ash::khr::swapchain::Device::new(instance, device);
         let swapchain;
         let mut images = vec![];
         let mut acq_sig_sems = vec![];
@@ -668,10 +668,10 @@ impl SwapchainData {
             surface.capabilities.surface_capabilities.min_image_count + extra_frames_in_flight;
 
         unsafe {
-            swapchain = swapchain_loader
+            swapchain = loader
                 .create_swapchain(&create_info, None)
                 .unwrap();
-            images = swapchain_loader.get_swapchain_images(swapchain).unwrap();
+            images = loader.get_swapchain_images(swapchain).unwrap();
 
             for image in images.iter().as_ref() {
                 iv_ci = iv_ci.image(*image);
@@ -725,7 +725,7 @@ impl SwapchainData {
         let image_index = 0;
 
         Self {
-            swapchain_loader,
+            loader,
             swapchain,
             images,
             image_views,
@@ -738,7 +738,7 @@ impl SwapchainData {
 
     pub fn destroy(&self, device: &ash::Device) {
         unsafe {
-            self.swapchain_loader
+            self.loader
                 .destroy_swapchain(self.swapchain, None);
 
             for image_view in &self.image_views {

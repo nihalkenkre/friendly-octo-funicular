@@ -185,20 +185,27 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
         );
         self.task.end_render_pass(&self.device);
 
-        self.task
-            .begin_gui_render_pass(&self.device, &self.gui_target, render_area);
-        self.task.end_gui_render_pass(&self.device);
-
-        self.task.add_images(
-            &self.device,
-            &self.color_targets,
-            &self.gui_target,
-            &self.final_image,
-        );
         // self.task
-            // .blit_image_to_swapchain(&self.final_image.image, vk::ImageLayout::GENERAL);
-        self.task.end(&self.device);
+        //     .begin_gui_render_pass(&self.device, &self.gui_target, render_area);
+        // self.task.end_gui_render_pass(&self.device);
+
+        // self.task.add_images(
+        //     &self.device,
+        //     &self.color_targets,
+        //     &self.gui_target,
+        //     &self.final_image,
+        // );
+        self.task.blit_image_to_swapchain(
+            &self.device,
+            &self.swapchain_data,
+            self.final_image.image,
+            vk::ImageLayout::GENERAL,
+            &self.surface_data.extent(),
+        );
+        self.task.end(&self.device, &self.swapchain_data);
         self.task.submit(&self.device, &[], &[]);
+        self.task
+            .present(&self.device, &self.swapchain_data, self.graphics_queue);
 
         self.task.next_frame();
         self.swapchain_data.next_frame();

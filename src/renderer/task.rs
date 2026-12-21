@@ -1,3 +1,5 @@
+use std::mem::swap;
+
 use ash::vk;
 
 use crate::renderer::objects;
@@ -14,6 +16,7 @@ pub struct Task {
     max_frames_in_flight: usize,
     frame_in_flight: usize,
 
+    acq_img_idx: u32,
     add_images: add_images::AddImages,
 }
 
@@ -91,6 +94,8 @@ impl Task {
             }
 
             let add_images = add_images::AddImages::create(device);
+            let frame_in_flight = 0;
+            let acq_img_idx = 0;
 
             Self {
                 command_pool,
@@ -100,8 +105,9 @@ impl Task {
                 queue,
                 queue_family_index,
                 max_frames_in_flight,
-                frame_in_flight: 0,
                 add_images,
+                frame_in_flight,
+                acq_img_idx,
             }
         }
     }
@@ -327,14 +333,100 @@ impl Task {
     }
 
     pub fn blit_image_to_swapchain(
-        &self,
+        &mut self,
         device: &ash::Device,
-        src_image: &vk::Image,
+        swapchain: &objects::SwapchainData,
+        src_image: vk::Image,
         src_image_layout: vk::ImageLayout,
+        extent: &vk::Extent2D,
     ) {
+        let is_acquired;
+
+        unsafe {
+            let acq_wait_sem = swapchain.get_acq_sig_sem();
+            let acquire_info = vk::AcquireNextImageInfoKHR::default()
+                .semaphore(acq_wait_sem)
+                .swapchain(swapchain.swapchain)
+                .timeout(u64::MAX)
+                .device_mask(1);
+            (self.acq_img_idx, is_acquired) =
+                swapchain.loader.acquire_next_image2(&acquire_info).unwrap();
+        }
+
+        if !is_acquired {
+            return;
+        }
+
+        self.change_image_layout(
+            device,
+            src_image,
+            src_image_layout,
+            src_image_layout,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            vk::AccessFlags2::SHADER_WRITE,
+            vk::PipelineStageFlags2::BLIT,
+            vk::AccessFlags2::TRANSFER_READ,
+        );
+
+        self.change_image_layout(
+            device,
+            swapchain.get_image(self.acq_img_idx),
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::GENERAL,
+            vk::PipelineStageFlags2::TOP_OF_PIPE,
+            vk::AccessFlags2::empty(),
+            vk::PipelineStageFlags2::BLIT,
+            vk::AccessFlags2::TRANSFER_WRITE,
+        );
+
+        let regions = [vk::ImageBlit2::default()
+            .src_subresource(
+                vk::ImageSubresourceLayers::default()
+                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .layer_count(1),
+            )
+            .src_offsets([
+                vk::Offset3D::default(),
+                vk::Offset3D::default()
+                    .x(extent.width as i32)
+                    .y(extent.height as i32),
+            ])
+            .dst_subresource(
+                vk::ImageSubresourceLayers::default()
+                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .layer_count(1),
+            )
+            .dst_offsets([
+                vk::Offset3D::default(),
+                vk::Offset3D::default()
+                    .x(extent.width as i32)
+                    .y(extent.height as i32),
+            ])];
+
+        let blit_image_info = vk::BlitImageInfo2::default()
+            .src_image(src_image)
+            .src_image_layout(src_image_layout)
+            .dst_image(swapchain.get_image(self.acq_img_idx))
+            .dst_image_layout(vk::ImageLayout::GENERAL)
+            .regions(&regions);
+
+        unsafe {
+            device.cmd_blit_image2(self.get_command_buffer(), &blit_image_info);
+        }
     }
 
-    pub fn end(&self, device: &ash::Device) {
+    pub fn end(&self, device: &ash::Device, swapchain: &objects::SwapchainData) {
+        self.change_image_layout(
+            device,
+            swapchain.get_image(self.acq_img_idx),
+            vk::ImageLayout::GENERAL,
+            vk::ImageLayout::PRESENT_SRC_KHR,
+            vk::PipelineStageFlags2::BLIT,
+            vk::AccessFlags2::TRANSFER_WRITE,
+            vk::PipelineStageFlags2::BOTTOM_OF_PIPE,
+            vk::AccessFlags2::empty(),
+        );
+
         unsafe {
             device
                 .end_command_buffer(*self.command_buffers.get(self.frame_in_flight).unwrap())
@@ -372,6 +464,39 @@ impl Task {
                         .signal_semaphore_infos(&ssi)],
                     vk::Fence::null(),
                 )
+                .unwrap();
+        }
+    }
+
+    pub fn present(
+        &self,
+        device: &ash::Device,
+        swapchain: &objects::SwapchainData,
+        queue: vk::Queue,
+    ) {
+        let (semaphore, value) = self.get_semaphore_and_value();
+
+        let semaphores = [semaphore];
+        let values = [value];
+
+        let wait_info = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+
+        let wait_semaphores = [swapchain.get_prsnt_wait_sem()];
+        let image_indices = [self.acq_img_idx];
+        let swapchains = [swapchain.swapchain];
+
+        let present_info = &vk::PresentInfoKHR::default()
+            .swapchains(&swapchains)
+            .image_indices(&image_indices)
+            .wait_semaphores(&wait_semaphores);
+
+        unsafe {
+            device.wait_semaphores(&wait_info, u64::MAX).unwrap();
+            swapchain
+                .loader
+                .queue_present(queue, &present_info)
                 .unwrap();
         }
     }
