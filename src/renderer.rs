@@ -139,6 +139,8 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
 
         let task = task::Task::create(
             &device,
+            &instance.instance,
+            &allocator,
             graphics_queue,
             physical_device_data.graphics_queue_family_index,
             swapchain_data.frames_in_flight as usize,
@@ -189,16 +191,17 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             .begin_gui_render_pass(&self.device, &self.gui_target, render_area);
         self.task.end_gui_render_pass(&self.device);
 
-        // self.task.add_images(
-        //     &self.device,
-        //     &self.color_targets,
-        //     &self.gui_target,
-        //     &self.final_image,
-        // );
+        self.task.add_images(
+            &self.device,
+            &self.color_targets,
+            &self.gui_target,
+            &self.final_image,
+        );
+
         self.task.blit_image_to_swapchain(
             &self.device,
             &self.swapchain_data,
-            self.color_targets[0].image,
+            self.final_image.image,
             vk::ImageLayout::GENERAL,
             &self.surface_data.extent(),
         );
@@ -228,8 +231,8 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             self.allocator.destroy_image(&self.device, color_target);
         }
 
+        self.task.destroy(&self.device, &self.allocator);
         std::mem::drop(self.allocator);
-        self.task.destroy(&self.device);
         self.swapchain_data.destroy(&self.device);
 
         unsafe {

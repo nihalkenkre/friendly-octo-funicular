@@ -6,14 +6,14 @@ import shutil
 
 
 def delete_spv(path):
-    print('Deleting spv from ' + str(path))
+    print(f'Deleting spv from {str(path)}')
 
     for spv in path.glob('*.spv'):
         os.remove(spv)
 
 
 def build_glsl(shader_path, build_type):
-    print('Building GLSL...')
+    print(f'Building GLSL in {shader_path}')
 
     for glsl in shader_path.glob('*.glsl'):
         if not glsl.match('utils.glsl'):
@@ -30,7 +30,7 @@ def build_glsl(shader_path, build_type):
 
 
 def copy_spv(src, dst):
-    print('Copy spv to ' + str(dst))
+    print(f'Copy spv to {str(dst)}')
 
     if not dst.exists():
         os.makedirs(dst, exist_ok=True)
@@ -40,7 +40,7 @@ def copy_spv(src, dst):
 
 
 def main(args):
-    local_shader_path = Path('.').resolve().parent / 'shaders' / 'glsl'
+    local_shader_path = Path(args.source_dir) / 'shaders' / 'glsl'
     delete_spv(local_shader_path)
     build_glsl(local_shader_path, args.build_type)
 

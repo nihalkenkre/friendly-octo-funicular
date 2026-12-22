@@ -1,5 +1,3 @@
-use std::mem::swap;
-
 use ash::vk;
 
 use crate::renderer::objects;
@@ -23,6 +21,8 @@ pub struct Task {
 impl Task {
     pub fn create(
         device: &ash::Device,
+        instance: &ash::Instance,
+        allocator: &objects::Allocator,
         queue: vk::Queue,
         queue_family_index: u32,
         max_frames_in_flight: usize,
@@ -93,7 +93,7 @@ impl Task {
                 }
             }
 
-            let add_images = add_images::AddImages::create(device);
+            let add_images = add_images::AddImages::create(device, instance, allocator);
             let frame_in_flight = 0;
             let acq_img_idx = 0;
 
@@ -533,8 +533,8 @@ impl Task {
         self.frame_in_flight = (self.frame_in_flight + 1) % self.max_frames_in_flight;
     }
 
-    pub fn destroy(self, device: &ash::Device) {
-        self.add_images.destroy();
+    pub fn destroy(self, device: &ash::Device, allocator: &objects::Allocator) {
+        self.add_images.destroy(device, allocator);
 
         unsafe {
             device.destroy_command_pool(self.command_pool, None);

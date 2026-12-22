@@ -1,5 +1,6 @@
 fn main() {
-    println!("cargo::rerun-if-changed=shaders/glsl/add_images.comp.glsl");
+    println!("cargo::rerun-if-changed=./shaders/glsl/add_images.comp.glsl");
+    println!("cargo::rerun-if-changed=./build_glsl.py");
     let from = std::env::var("CARGO_MANIFEST_DIR").unwrap().to_owned();
     let mut to = from.clone() + "\\target";
     println!("cargo:warning=copy {} -> {}", from.clone(), to);
@@ -17,8 +18,19 @@ fn main() {
     cmd += &(to.clone());
 
     println!("cargo:warning={}", cmd.clone());
-    std::process::Command::new("cmd")
+    let output = std::process::Command::new("cmd")
         .args(&["/C", &cmd])
         .output()
         .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    for line in stdout.lines() {
+        println!("cargo:warning=[python] {}", line);
+    }
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        panic!("Python script failed:\n{}", stderr);
+    }
 }

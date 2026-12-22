@@ -50,8 +50,12 @@ impl Instance {
             vk::KHR_DEFERRED_HOST_OPERATIONS_NAME.as_ptr() as *const i8,
             vk::EXT_ROBUSTNESS2_NAME.as_ptr() as *const i8,
             vk::EXT_EXTENDED_DYNAMIC_STATE3_NAME.as_ptr() as *const i8,
+            vk::EXT_DESCRIPTOR_BUFFER_NAME.as_ptr() as *const i8,
+            vk::KHR_MAINTENANCE5_NAME.as_ptr() as *const i8,
         ];
 
+        let mut desc_buff_feats =
+            vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default().descriptor_buffer(true);
         let mut dyn_rend_feats =
             vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
         let mut sync2_feats =
@@ -68,6 +72,7 @@ impl Instance {
             .runtime_descriptor_array(true)
             .storage_push_constant8(true);
         let mut feats2 = vk::PhysicalDeviceFeatures2::default()
+            .push_next(&mut desc_buff_feats)
             .push_next(&mut dyn_rend_feats)
             .push_next(&mut sync2_feats)
             .push_next(&mut feats11)
@@ -801,7 +806,13 @@ impl Allocator {
         instance: &ash::Instance,
         device: &ash::Device,
         physical_device: vk::PhysicalDevice,
+        vulkan_api_version: u32,
     ) -> Self {
+        let allocator_ci = vk_mem::AllocatorCreateInfo {
+            flags: vk_mem::AllocatorCreateFlags::BUFFER_DEVICE_ADDRESS,
+            vulkan_api_version,
+        };
+
         unsafe {
             let allocator = vk_mem::Allocator::new(vk_mem::AllocatorCreateInfo::new(
                 &instance,
