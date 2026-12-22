@@ -340,8 +340,6 @@ impl Task {
         src_image_layout: vk::ImageLayout,
         extent: &vk::Extent2D,
     ) {
-        let is_acquired;
-
         unsafe {
             let acq_wait_sem = swapchain.get_acq_sig_sem();
             let acquire_info = vk::AcquireNextImageInfoKHR::default()
@@ -349,12 +347,21 @@ impl Task {
                 .swapchain(swapchain.swapchain)
                 .timeout(u64::MAX)
                 .device_mask(1);
-            (self.acq_img_idx, is_acquired) =
-                swapchain.loader.acquire_next_image2(&acquire_info).unwrap();
-        }
 
-        if !is_acquired {
-            return;
+            match swapchain.loader.acquire_next_image2(&acquire_info) {
+                Ok(id) => {
+                    if !id.1 {
+                        self.acq_img_idx = id.0;
+                    } else {
+                        eprintln!("Swapchain in suboptimal");
+                        return;
+                    }
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    return;
+                }
+            }
         }
 
         self.change_image_layout(
@@ -373,7 +380,7 @@ impl Task {
             swapchain.get_image(self.acq_img_idx),
             vk::ImageLayout::UNDEFINED,
             vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::PipelineStageFlags2::TOP_OF_PIPE,
             vk::AccessFlags2::empty(),
             vk::PipelineStageFlags2::BLIT,
             vk::AccessFlags2::TRANSFER_WRITE,
@@ -389,7 +396,8 @@ impl Task {
                 vk::Offset3D::default(),
                 vk::Offset3D::default()
                     .x(extent.width as i32)
-                    .y(extent.height as i32),
+                    .y(extent.height as i32)
+                    .z(1),
             ])
             .dst_subresource(
                 vk::ImageSubresourceLayers::default()
@@ -400,7 +408,8 @@ impl Task {
                 vk::Offset3D::default(),
                 vk::Offset3D::default()
                     .x(extent.width as i32)
-                    .y(extent.height as i32),
+                    .y(extent.height as i32)
+                    .z(1),
             ])];
 
         let blit_image_info = vk::BlitImageInfo2::default()

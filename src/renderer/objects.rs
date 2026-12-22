@@ -640,7 +640,7 @@ impl SwapchainData {
             .image_color_space(surface.surface_format.surface_format.color_space)
             .image_extent(surface.capabilities.surface_capabilities.current_extent)
             .image_array_layers(1)
-            .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_DST)
             .queue_family_indices(queue_family_indices)
             .pre_transform(surface.capabilities.surface_capabilities.current_transform)
             .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
@@ -668,9 +668,7 @@ impl SwapchainData {
             surface.capabilities.surface_capabilities.min_image_count + extra_frames_in_flight;
 
         unsafe {
-            swapchain = loader
-                .create_swapchain(&create_info, None)
-                .unwrap();
+            swapchain = loader.create_swapchain(&create_info, None).unwrap();
             images = loader.get_swapchain_images(swapchain).unwrap();
 
             for image in images.iter().as_ref() {
@@ -738,8 +736,7 @@ impl SwapchainData {
 
     pub fn destroy(&self, device: &ash::Device) {
         unsafe {
-            self.loader
-                .destroy_swapchain(self.swapchain, None);
+            self.loader.destroy_swapchain(self.swapchain, None);
 
             for image_view in &self.image_views {
                 device.destroy_image_view(*image_view, None);
