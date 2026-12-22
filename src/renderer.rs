@@ -203,7 +203,8 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             &self.surface_data.extent(),
         );
         self.task.end(&self.device, &self.swapchain_data);
-        self.task.submit(&self.device, &[], &[]);
+        self.task
+            .submit(&self.device, &self.swapchain_data, &[], &[]);
         self.task
             .present(&self.device, &self.swapchain_data, self.graphics_queue);
 

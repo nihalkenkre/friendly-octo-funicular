@@ -362,8 +362,8 @@ impl Task {
             src_image,
             src_image_layout,
             src_image_layout,
-            vk::PipelineStageFlags2::COMPUTE_SHADER,
-            vk::AccessFlags2::SHADER_WRITE,
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
             vk::PipelineStageFlags2::BLIT,
             vk::AccessFlags2::TRANSFER_READ,
         );
@@ -373,7 +373,7 @@ impl Task {
             swapchain.get_image(self.acq_img_idx),
             vk::ImageLayout::UNDEFINED,
             vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::TOP_OF_PIPE,
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
             vk::AccessFlags2::empty(),
             vk::PipelineStageFlags2::BLIT,
             vk::AccessFlags2::TRANSFER_WRITE,
@@ -439,18 +439,36 @@ impl Task {
     pub fn submit(
         &self,
         device: &ash::Device,
+        swapchain: &objects::SwapchainData,
         wait_sem_infos: &[vk::SemaphoreSubmitInfo],
         sig_sem_infos: &[vk::SemaphoreSubmitInfo],
     ) {
         let (semaphore, value) = self.get_semaphore_and_value();
 
-        let wsi = wait_sem_infos.to_vec();
+        let mut wsi = wait_sem_infos.to_vec();
+        wsi.push(
+            vk::SemaphoreSubmitInfo::default()
+                .semaphore(semaphore)
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::TOP_OF_PIPE),
+        );
+        wsi.push(
+            vk::SemaphoreSubmitInfo::default()
+                .semaphore(swapchain.get_acq_sig_sem())
+                .stage_mask(vk::PipelineStageFlags2::TOP_OF_PIPE),
+        );
+
         let mut ssi = sig_sem_infos.to_vec();
         ssi.push(
             vk::SemaphoreSubmitInfo::default()
                 .semaphore(semaphore)
                 .value(value + 1)
                 .stage_mask(vk::PipelineStageFlags2::BLIT),
+        );
+        ssi.push(
+            vk::SemaphoreSubmitInfo::default()
+                .semaphore(swapchain.get_prsnt_wait_sem())
+                .stage_mask(vk::PipelineStageFlags2::BOTTOM_OF_PIPE),
         );
 
         unsafe {
