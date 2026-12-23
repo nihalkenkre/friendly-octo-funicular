@@ -808,18 +808,12 @@ impl Allocator {
         physical_device: vk::PhysicalDevice,
         vulkan_api_version: u32,
     ) -> Self {
-        let allocator_ci = vk_mem::AllocatorCreateInfo {
-            flags: vk_mem::AllocatorCreateFlags::BUFFER_DEVICE_ADDRESS,
-            vulkan_api_version,
-        };
+        let mut allocator_ci = vk_mem::AllocatorCreateInfo::new(instance, device, physical_device);
+        allocator_ci.vulkan_api_version = vulkan_api_version;
+        allocator_ci.flags = vk_mem::AllocatorCreateFlags::BUFFER_DEVICE_ADDRESS;
 
         unsafe {
-            let allocator = vk_mem::Allocator::new(vk_mem::AllocatorCreateInfo::new(
-                &instance,
-                &device,
-                physical_device,
-            ))
-            .unwrap();
+            let allocator = vk_mem::Allocator::new(allocator_ci).unwrap();
 
             Self { allocator }
         }

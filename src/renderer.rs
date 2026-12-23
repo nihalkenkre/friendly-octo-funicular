@@ -76,6 +76,7 @@ impl<'instance_lifetime> Renderer<'instance_lifetime> {
             &instance.instance,
             &device,
             physical_device_data.physical_device,
+            vk::API_VERSION_1_3,
         );
 
         let surface_extent = surface_data.extent();
